@@ -1,0 +1,8 @@
+# 干净 clone（work\2973\clean）内执行，2026-12-02 14:06
+$ python -m pytest -q
+...................                                                      [100%]
+19 passed, 1 warning in 4.6s
+$ echo $LASTEXITCODE
+0
+
+唯一告警来自第三方库 starlette 的 TestClient（BlockingPortal 别名弃用），与业务代码无关。

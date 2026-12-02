@@ -27,6 +27,14 @@ def new_uuid() -> str:
     return str(uuid.uuid4())
 
 
+def uuid_column_type():
+    """主键列类型：SQLite 存 36 位字符串，PostgreSQL 用原生 UUID 类型。"""
+
+    from sqlalchemy import String
+    from sqlalchemy.dialects.postgresql import UUID as PgUUID
+    return String(36).with_variant(PgUUID(as_uuid=False), "postgresql")
+
+
 class Activity(Base):
     """活动：capacity 为名额上限，enrolled_count 为已占名额，waitlist_seq 为已发放的最大候补序号。"""
 
@@ -40,7 +48,7 @@ class Activity(Base):
         CheckConstraint("waitlist_seq >= 0", name="ck_activities_waitlist_seq"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    id: Mapped[str] = mapped_column(uuid_column_type(), primary_key=True, default=new_uuid)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     capacity: Mapped[int] = mapped_column(Integer, nullable=False)
     enrolled_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -68,9 +76,9 @@ class Enrollment(Base):
         Index("ix_enrollments_activity_status", "activity_id", "status"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    id: Mapped[str] = mapped_column(uuid_column_type(), primary_key=True, default=new_uuid)
     activity_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("activities.id", ondelete="CASCADE"), nullable=False
+        uuid_column_type(), ForeignKey("activities.id", ondelete="CASCADE"), nullable=False
     )
     member_id: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)

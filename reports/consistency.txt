@@ -1,6 +1,6 @@
 ==== 名额一致性检查报告 ====
-活动编号          : act-2026-hot-050
-数据库            : SQLite（WAL 文件库）
+活动编号          : 3f1c2a54-0b7e-4f6a-9d21-8c5e7a0b2973
+数据库            : PostgreSQL 16.16
 
 编号   检查项          期望值                                实测值                                      结果
 C1   报名成功数等于容量    enrolled_count = 50                enrolled_count = 50                      通过
@@ -15,7 +15,6 @@ C7   名额上限约束存在     activities 表有 ck_activities_no_oversell �
 通过项数          : 7/7
 
 -- 报名流水快照（前 8 条，报名在前、候补在后）--
-M000001  enrolled  候补序号=-
 M000002  enrolled  候补序号=-
 M000003  enrolled  候补序号=-
 M000004  enrolled  候补序号=-
@@ -23,3 +22,4 @@ M000005  enrolled  候补序号=-
 M000006  enrolled  候补序号=-
 M000007  enrolled  候补序号=-
 M000008  enrolled  候补序号=-
+M000001  enrolled  候补序号=-

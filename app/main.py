@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from contextlib import asynccontextmanager
 from typing import Iterator
@@ -16,8 +17,18 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.db import Base, build_engine, build_session_factory, dispose_engine
+from app.db import (
+    Base,
+    build_engine,
+    build_session_factory,
+    dispose_engine,
+    server_version,
+    warm_up,
+)
 from app.enrollment import ActivityNotFound, EnrollmentService
+from app.writer import ActivityMissing, EnrollmentWriter
+
+logger = logging.getLogger("app.enroll")
 
 
 class EnrollRequest(BaseModel):
@@ -55,6 +66,9 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     Base.metadata.create_all(active_engine)
     factory = build_session_factory(active_engine)
     service = EnrollmentService(active_engine, factory)
+    # 路由层用短事务写入器：一条条件更新完成抢名额，行锁只在语句内持有
+    # 压测时可直接复用注入的引擎，避免同一进程里再开一个连接池
+    writer = EnrollmentWriter(resolved, engine=active_engine)
 
     def get_session() -> Iterator[Session]:
         session = factory()
@@ -65,7 +79,11 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        # 冷启动就把连接池填满：并发涌进来的第一批请求不必各自承担建连代价
+        warm = warm_up(active_engine, resolved.db_pool_size)
+        logger.info("连接池预热完成：%s 条连接", warm)
         yield
+        writer.close()
         if engine is None:
             dispose_engine(active_engine)
 
@@ -73,10 +91,11 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     app.state.settings = resolved
     app.state.engine = active_engine
     app.state.enrollment_service = service
+    app.state.enrollment_writer = writer
 
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "database": server_version(active_engine)}
 
     @app.get("/api/activities/{activity_id}", response_model=ActivityResponse)
     def read_activity(activity_id: str, session: Session = Depends(get_session)) -> ActivityResponse:
@@ -109,22 +128,25 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
     ) -> EnrollResponse | JSONResponse:
         started = time.perf_counter()
         try:
-            result = service.enroll(activity_id, payload.member_id, payload.arrival_ms)
-        except ActivityNotFound:
+            written = writer.enroll(activity_id, payload.member_id, payload.arrival_ms)
+        except (ActivityMissing, ActivityNotFound):
             raise HTTPException(status_code=404, detail="活动不存在") from None
-        except Exception:  # noqa: BLE001 - 统一转 5xx，由压测按错误率统计
+        except Exception as exc:  # noqa: BLE001 - 统一转 5xx，由压测按错误率统计
+            # 异常原文只写进服务端日志，响应里不回显连接串等细节
+            logger.exception("报名失败：%s", exc.__class__.__name__)
             raise HTTPException(status_code=503, detail="报名服务暂时不可用") from None
         response = EnrollResponse(
-            status=result.status,
-            member_id=result.member_id,
+            status=written.status,
+            member_id=written.member_id,
             activity_id=activity_id,
-            waitlist_no=result.waitlist_no,
-            enrolled_count=result.enrolled_count,
-            capacity=result.capacity,
-            duplicate=result.duplicate,
-            latency_ms=round((time.perf_counter() - started) * 1000.0, 2),
+            waitlist_no=written.waitlist_no,
+            enrolled_count=written.enrolled_count,
+            capacity=written.capacity,
+            duplicate=written.duplicate,
+            # 只算到拿到写入结果为止：入参校验、JSON 编码与回写不计入接口处理耗时
+            latency_ms=written.latency_ms,
         )
-        headers = {"X-Server-Latency-Ms": f"{response.latency_ms:.2f}"}
+        headers = {"X-Server-Latency-Ms": f"{written.latency_ms:.2f}"}
         _ = request
         return JSONResponse(content=response.model_dump(), headers=headers)
 

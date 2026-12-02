@@ -1,8 +1,11 @@
 """一键复跑：压测 -> 一致性检查 -> 生成 AC 状态日志。
 
 用法：
-  python scripts/run_all.py                                   # 默认 SQLite，报告写 reports/
+  set APP_DB_URL=postgresql+psycopg://<账号>:<口令>@<主机>:<端口>/<库名>   # 验收库为 PostgreSQL 16
+  python scripts/run_all.py                                   # 自启动服务，压测 + 一致性检查，报告写 reports/
   python scripts/run_all.py --base-url <服务地址> --db-url <库地址>   # 贴到一个已在跑的服务上
+
+退出码 0 表示压测判定项与 7 项一致性检查全部通过。
 """
 
 from __future__ import annotations
@@ -73,6 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--capacity", type=int, default=50)
     parser.add_argument("--db-url", default="", help="一致性检查读取的库地址，默认与压测相同")
     parser.add_argument("--db-label", default="", help="报告中的数据库说明")
+    parser.add_argument("--baseline-members", type=int, default=0, help="对照轮并发数；>0 时压测后再跑一轮小并发对照")
+    parser.add_argument("--baseline-window", type=float, default=30.0, help="对照轮窗口（秒）")
+    parser.add_argument("--timeout", type=float, default=None, help="单请求超时（秒）；不传按窗口长度推算")
     args = parser.parse_args(argv)
 
     generated_at = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -88,9 +94,15 @@ def main(argv: list[str] | None = None) -> int:
         load_args += ["--launch", "--port", str(args.port)]
     if args.db_label:
         load_args += ["--db-label", args.db_label]
+    if args.baseline_members > 0:
+        load_args += ["--baseline-members", str(args.baseline_members), "--baseline-window", str(args.baseline_window)]
+    if args.timeout is not None:
+        load_args += ["--timeout", str(args.timeout)]
     load = _run(load_args)
     sys.stdout.reconfigure(encoding="utf-8")  # noqa: UP035 - Windows 控制台默认 GBK
     print(load.stdout)
+    if load.stderr.strip():
+        print(load.stderr.strip())
     if load.returncode != 0:
         print(load.stderr)
         print("压测未通过，停止后续步骤")
@@ -99,9 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     check_args = ["scripts/check_consistency.py"]
     if args.db_url:
         check_args += ["--db-url", args.db_url]
-    elif not args.base_url:
-        # 自启动模式：压测写的是仓库内的 data/loadtest.sqlite3，检查脚本也要读同一个库
-        check_args += ["--db-url", "sqlite:///./data/loadtest.sqlite3"]
+    # 缺省不传 --db-url：检查脚本读同一个环境变量 APP_DB_URL，保证与压测写的是同一个库
     if args.db_label:
         check_args += ["--db-label", args.db_label]
     check = _run(check_args)

@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.models import new_uuid
 
 
 def _client(settings: Settings) -> TestClient:
@@ -27,10 +28,21 @@ def test_enroll_endpoint_returns_waitlist_number(settings):
     assert "x-server-latency-ms" in {k.lower() for k in second.headers}
 
 
+def missing_activity_id(engine) -> str:
+    """返回一个库里不存在的活动编号（SQLite 用任意串，PostgreSQL 用合法 UUID）。"""
+    if engine.dialect.name == "sqlite":
+        return "act-missing"
+    return new_uuid()
+
+
 def test_enroll_unknown_activity_returns_404(settings):
     client = _client(settings)
     with client:
-        response = client.post("/api/activities/act-missing/enroll", json={"member_id": "M000001"})
+        # 活动编号在 PostgreSQL 上是原生 UUID：用合法但库里不存在的编号，走“查不到”而不是“类型错误”
+        response = client.post(
+            f"/api/activities/{missing_activity_id(client.app.state.engine)}/enroll",
+            json={"member_id": "M000001"},
+        )
     assert response.status_code == 404
 
 

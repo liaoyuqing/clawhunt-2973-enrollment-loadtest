@@ -1,8 +1,9 @@
 -- PostgreSQL 16 版建表脚本（与 app/models.py 等价），用于在正式库上复现同一套约束。
+-- 主键用原生 UUID 类型：不在主键上挂任何易变函数默认值（时不检查约束、也不拖慢写入）。
 -- 使用方式：psql -f app/schema_pg.sql（库地址与口令由环境变量注入，不写进本文件）。
 
 CREATE TABLE IF NOT EXISTS activities (
-    id             VARCHAR(36)  PRIMARY KEY,
+    id             UUID         PRIMARY KEY,
     title          VARCHAR(200) NOT NULL,
     capacity       INTEGER      NOT NULL,
     enrolled_count INTEGER      NOT NULL DEFAULT 0,
@@ -16,8 +17,8 @@ CREATE TABLE IF NOT EXISTS activities (
 );
 
 CREATE TABLE IF NOT EXISTS enrollments (
-    id          VARCHAR(36) PRIMARY KEY,
-    activity_id VARCHAR(36) NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+    id          UUID        PRIMARY KEY,
+    activity_id UUID        NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
     member_id   VARCHAR(64) NOT NULL,
     status      VARCHAR(16) NOT NULL,
     waitlist_no INTEGER     NULL,
@@ -33,3 +34,5 @@ CREATE TABLE IF NOT EXISTS enrollments (
 );
 
 CREATE INDEX IF NOT EXISTS ix_enrollments_activity_status ON enrollments (activity_id, status);
+
+-- 活动 id 由应用层生成（UUID 字符串），这里只负责表结构与约束。

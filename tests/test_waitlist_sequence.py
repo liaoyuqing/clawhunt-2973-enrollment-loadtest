@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from sqlalchemy import text
 
+from app.models import new_uuid
+
 from scripts.members import member_ids
 from tests.concurrency import enroll_concurrently
 
@@ -43,9 +45,9 @@ def test_unique_constraint_rejects_duplicate_waitlist_number(service, factory):
             session.execute(
                 text(
                     "INSERT INTO enrollments (id, activity_id, member_id, status, waitlist_no) "
-                    "VALUES ('dup-row', :aid, 'M000003', 'waitlisted', 1)"
+                    "VALUES (:row, :aid, 'M000003', 'waitlisted', 1)"
                 ),
-                {"aid": activity_id},
+                {"aid": activity_id, "row": new_uuid()},
             )
             session.commit()
         session.rollback()

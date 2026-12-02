@@ -10,7 +10,8 @@
   3. 候补序号恰好为 1..N，连续、不重复、从 1 开始；
   4. 同一活动同一会员只有一条报名记录，没有重复报名；
   5. 活动上的 waitlist_seq 等于候补人数（计数器没有空号）；
-  6. 活动上的 CHECK 约束存在且可触发（反向对照见 tests/test_consistency.py）。
+  6. 活动上的 CHECK 约束存在且可触发（反向对照见 tests/test_consistency.py）；
+  7. 报告的“数据库”一行取自数据库自身的版本串（PostgreSQL 取 version()），不是走笔。
 """
 
 from __future__ import annotations
@@ -27,10 +28,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from app.config import Settings  # noqa: E402
-from app.db import build_engine, build_session_factory  # noqa: E402
+from app.db import build_engine, build_session_factory, server_version  # noqa: E402
 from app.models import Activity, Enrollment  # noqa: E402
 
-DEFAULT_ACTIVITY_ID = "act-2026-hot-050"
+from scripts.dbprep import ACTIVITY_ID as DEFAULT_ACTIVITY_ID  # noqa: E402
 
 
 @dataclass
@@ -239,8 +240,8 @@ def main(argv: list[str] | None = None) -> int:
         sqlite_cache_kib=settings.sqlite_cache_kib,
         sql_echo=False,
     )
-    label = args.db_label or ("SQLite（WAL 文件库）" if db_url.startswith("sqlite") else "PostgreSQL 16")
     engine = build_engine(settings)
+    label = args.db_label or server_version(engine)
     try:
         report = run_checks(engine, args.activity_id, label)
         text_out = render(report) + "\n" + raw_snapshot(engine, args.activity_id)

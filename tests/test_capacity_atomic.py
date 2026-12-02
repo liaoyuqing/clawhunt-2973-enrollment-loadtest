@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pytest
+
+from app.models import new_uuid
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -86,5 +88,6 @@ def test_zero_capacity_puts_everyone_on_waitlist(service):
 def test_unknown_activity_raises(service):
     from app.enrollment import ActivityNotFound
 
+    missing = "act-missing" if service.sqlite else new_uuid()
     with pytest.raises(ActivityNotFound):
-        service.enroll("act-missing", "M000001")
+        service.enroll(missing, "M000001")

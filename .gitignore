@@ -8,3 +8,4 @@ data/*.sqlite3-shm
 reports/_scratch/
 clean/
 docs/evidence/_log/
+data/

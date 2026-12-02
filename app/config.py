@@ -15,6 +15,9 @@ class Settings:
     sqlite_busy_timeout_ms: int
     sqlite_cache_kib: int
     sql_echo: bool
+    db_connect_timeout_s: int = 10
+    db_pool_size: int = 32
+    db_max_overflow: int = 32
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -25,6 +28,9 @@ class Settings:
             sqlite_busy_timeout_ms=int(os.getenv("APP_SQLITE_BUSY_TIMEOUT_MS", "5000")),
             sqlite_cache_kib=int(os.getenv("APP_SQLITE_CACHE_KIB", "2048")),
             sql_echo=raw_echo in {"1", "true", "yes"},
+            db_connect_timeout_s=int(os.getenv("APP_DB_CONNECT_TIMEOUT_S", "10")),
+            db_pool_size=int(os.getenv("APP_DB_POOL_SIZE", "32")),
+            db_max_overflow=int(os.getenv("APP_DB_MAX_OVERFLOW", "32")),
         )
 
 

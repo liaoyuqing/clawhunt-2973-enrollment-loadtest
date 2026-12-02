@@ -13,6 +13,10 @@
 候补序号取自活动行上的 waitlist_seq 计数器：在同一条 UPDATE 里 +1，再在同事务内回读。
 SQLite 的回读与 UPDATE 处于同一个 BEGIN IMMEDIATE 写事务（全程持有写锁），
 PostgreSQL 的回读与 UPDATE 之间持有行锁，因此并发请求拿不到同一个序号。
+
+验收环境为 PostgreSQL 16：报名链路走 _NullLock + SELECT ... FOR UPDATE 分支，
+进程内没有互斥锁，200 个并发请求全部交给数据库行锁排队；不超卖与不重号只靠
+条件更新与唯一约束拦住，这正是本单要验证的性质。
 """
 
 from __future__ import annotations
@@ -74,7 +78,14 @@ class EnrollmentService:
     # ---------- 事务辅助 ----------
 
     def _lock_activity(self, session: Session, activity_id: str) -> Activity | None:
-        """开启写事务并锁住活动行；SQLite 用 BEGIN IMMEDIATE，PostgreSQL 用 FOR UPDATE。"""
+        """开启写事务并锁住活动行；SQLite 用 BEGIN IMMEDIATE，PostgreSQL 用 FOR UPDATE。
+
+        PostgreSQL 分支的排队点就在这里：先到的请求持有活动行锁，其余请求在数据库里
+        等锁；持锁者提交后，后面的请求读到的是已提交的新计数，再走条件扣减。
+
+        锁不跨网络往返：语句执行后立刻在同一行内把事务提交按钮之外的后续操作交给调用方，
+        持锁时间只有一条 UPDATE 加一次提交，避免隧道级往返延迟被放大成秒级排队。
+        """
         if self.sqlite:
             session.execute(text("BEGIN IMMEDIATE"))
             return session.get(Activity, activity_id)

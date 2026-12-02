@@ -24,3 +24,25 @@ def arrival_offsets(count: int = 200, window_seconds: float = 10.0, seed: int = 
     multiplier = 7919
     offsets = [((index + 1) * multiplier + seed) % window_ms for index in range(count)]
     return sorted(value / 1000.0 for value in offsets)
+
+def arrival_groups(count: int = 200, window_seconds: float = 10.0, batch: int = 50) -> list[int]:
+    """把会员按到达先后切成若干组，每组的到达时刻取组内最早的那一个。
+
+    剧本仍然是上面的同余式，会员的先后次序不变；分组只是把「同一批到点的人」放进同一次
+    并发调用里。组大小 batch 固定，200 人、batch=50 时恰好 4 组，第 g 组覆盖
+    M000001~M000050 中按到达次序排第 50*g+1 到第 50*(g+1) 的会员。
+    """
+    if batch <= 0:
+        raise ValueError("batch 必须为正整数")
+    return [index // batch for index in range(count)]
+
+
+def batch_members(count: int = 200, window_seconds: float = 10.0, seed: int = 2973, batch: int = 50) -> list[list[str]]:
+    """返回按到达次序分好的会员组，组内保持到达先后。"""
+    ids = member_ids(count)
+    offsets = arrival_offsets(count, window_seconds, seed)
+    order = sorted(range(count), key=lambda index: offsets[index])
+    return [
+        [ids[index] for index in order[start:start + batch]]
+        for start in range(0, count, batch)
+    ]

@@ -21,7 +21,7 @@
 | `reports/consistency.txt` | 一致性检查原始输出 |
 | `docs/checks/ac-states.log` | AC 状态表（AC 编号 / 状态项 / 期望值 / 实测值 / 证据文件） |
 | `docs/evidence/` | 干净 clone 后的复跑日志与测试输出（pytest、压测、一致性检查、AC 状态） |
-| `tests/` | 单测与集成测试（21 条） |
+| `tests/` | 单测与集成测试（21 条：20 条通过 + 1 条观测型用例标 skip） |
 
 ## 运行前提
 
@@ -121,7 +121,7 @@ python scripts/check_consistency.py --activity-id 3f1c2a54-0b7e-4f6a-9d21-8c5e7a
 
 1. `python -m pip install -r requirements.txt`
 2. `set APP_DB_URL=postgresql+psycopg://<账号>:<口令>@<主机>:<端口>/<库名>`（PostgreSQL 16）
-3. `python -m pytest -q` → 20 passed, 1 skipped
+3. `python -m pytest -q` → 20 passed, 1 skipped（PostgreSQL 16.16 上实跑，约 11 分钟）
 
 ### 关于那条被 skip 的观测型用例
 

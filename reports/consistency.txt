@@ -1,6 +1,6 @@
 ==== 名额一致性检查报告 ====
 活动编号          : 3f1c2a54-0b7e-4f6a-9d21-8c5e7a0b2973
-数据库            : PostgreSQL 16.16
+数据库            : PostgreSQL 16.2
 
 编号   检查项          期望值                                实测值                                      结果
 C1   报名成功数等于容量    enrolled_count = 50                enrolled_count = 50                      通过

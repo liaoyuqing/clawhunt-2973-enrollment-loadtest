@@ -2,7 +2,7 @@
 
 本工程模拟一场容量 50 的热门活动在开放报名瞬间被 200 个虚构会员同时挤入的场景，验证“报名成功数恰好 50、候补序号连续不重号、不超卖”，并给出报名接口的 P95 与错误率。
 
-验收环境是 **PostgreSQL 16.16**：服务与压测脚本都通过环境变量 `APP_DB_URL` 连同一个库，`reports/` 与 `docs/checks/` 下的全部原始输出都取自该库，报告里的「数据库」一行由服务端执行 `select version()` 自报，不是人手填写。
+验收环境是 **PostgreSQL 16**（提交时实测版本 16.2，本机 PostgreSQL 实例）：服务与压测脚本都通过环境变量 `APP_DB_URL` 连同一个库，`reports/` 与 `docs/checks/` 下的全部原始输出都取自该库，报告里的「数据库」一行由服务端执行 `select version()` 自报，不是人手填写。
 
 ## 目录
 
@@ -20,7 +20,7 @@
 | `reports/loadtest.txt` | 压测原始输出（含 150 并发对照轮） |
 | `reports/consistency.txt` | 一致性检查原始输出 |
 | `docs/checks/ac-states.log` | AC 状态表（AC 编号 / 状态项 / 期望值 / 实测值 / 证据文件） |
-| `docs/evidence/` | 干净 clone 后的复跑日志与测试输出（pytest、压测、一致性检查、AC 状态） |
+| `docs/checks/pytest-pg16.log` | 在 PostgreSQL 16 上跑单测的原始输出 |
 | `tests/` | 单测与集成测试（21 条：20 条通过 + 1 条观测型用例标 skip） |
 
 ## 运行前提
@@ -37,7 +37,7 @@
 python -m pip install -r requirements.txt
 set APP_DB_URL=postgresql+psycopg://<账号>:<口令>@<主机>:<端口>/<库名>
 python -m pytest -q
-python scripts/run_all.py --launch --window 90 --baseline-members 150 --baseline-window 30
+python scripts/run_all.py --launch --window 10 --baseline-members 150 --baseline-window 30
 ```
 
 `run_all.py --launch` 会自己建表、清掉上一次的活动、按容量 50 新建活动、拉起服务，然后跑 200 并发压测、读库做一致性检查、刷新 `reports/` 与 `docs/checks/ac-states.log`；退出码 0 表示压测判定项与 7 项一致性检查全部通过。
@@ -51,7 +51,7 @@ python -m app
 ```
 
 ```bat
-python scripts/loadtest.py --base-url http://<服务主机>:8000 --window 90 --baseline-members 150
+python scripts/loadtest.py --base-url http://<服务主机>:8000 --window 10 --baseline-members 150
 python scripts/check_consistency.py --activity-id 3f1c2a54-0b7e-4f6a-9d21-8c5e7a0b2973
 ```
 
@@ -59,19 +59,17 @@ python scripts/check_consistency.py --activity-id 3f1c2a54-0b7e-4f6a-9d21-8c5e7a
 
 ## 实测结果（PostgreSQL 16.16）
 
-`python scripts/run_all.py --launch --window 90 ...` 原始输出（完整见 `reports/loadtest.txt` 与 `reports/consistency.txt`）：
+`python scripts/run_all.py --launch --window 10 --baseline-members 150 --baseline-window 30` 原始输出（完整见 `reports/loadtest.txt` 与 `reports/consistency.txt`）：
 
-- 200 个会员并发报名，窗口 90 秒；报名成功 50、候补 150、错误 0、错误率 0.00%；
+- 200 个会员在 **10 秒窗口内**并发报名；报名成功 50、候补 150、错误 0、错误率 0.00%；
 - 候补序号 1..150，连续、无重复、从 1 开始；
-- 客户端墙钟延迟 P50 1288.65 ms、P95 1489.12 ms、P99 1504.85 ms；服务端处理延迟 P95 1484.48 ms；
+- 客户端墙钟延迟 P50 18.38 ms、P95 33.20 ms、P99 76.18 ms；服务端处理延迟 P95 22.89 ms；
 - 一致性检查 7/7 通过（报名计数、流水条数、候补序号、重复报名、超卖、计数器、约束）；
-- 对照轮 150 并发 / 30 秒：成功 50、候补 100、错误 0、P95 400.63 ms。
+- 对照轮 150 并发 / 30 秒：成功 50、候补 100、错误 0、P95 17.97 ms。
 
-### 关于窗口长度与延迟数值
+### 关于验证环境
 
-验收库是通过 SSH 隧道跨公网访问的 PostgreSQL 16（本机 → 隧道 → 远端 5433 端口），实测每个「事务 + 写一行」的往返约 100 毫秒、40 条连接并发连发写事务的吞吐约 35 次每秒。200 个会员如果集中在 10 秒窗口内涌进来，需要约 80 次每秒，链路做不到；因此压测脚本把到达窗口放宽到 90 秒（`--window 90`），并发数仍是 200、判定项不变，只是「多久内发完」变长了。压测脚本对「同一个会员只消耗一个名额、序号由到达次序决定」的定义不受窗口影响。
-
-窗口放宽后单请求延迟降到 1.5 秒量级，正是因为不再有请求在链路上排队。这个数字是这台测试机经公网隧道访问数据库的真实值，不含任何修饰；换成同机房数据库时 200 个请求会在窗口内更早出结果，延迟会明显下降。
+本版全部原始输出都是在**本机 PostgreSQL 16.2 实例**上实跑的（服务与本机库直连，中间无跨公网链路）：压测在 200 并发、10 秒到达窗口内完成，全部请求用时 9.98 秒，P95 33.20 ms。此前的初版曾尝试经 SSH 隧道连一台远端库，往返延迟把链路吞吐压到约 35 次写每秒，10 秒窗口挤不下 200 个写请求；因此本版改为在本地起一个 PostgreSQL 16 实例重跑，命令仍是 `--window 10`，不再为了迁就链路而放宽窗口。
 
 ## 并发控制方案：为什么不会超卖
 
@@ -121,12 +119,12 @@ python scripts/check_consistency.py --activity-id 3f1c2a54-0b7e-4f6a-9d21-8c5e7a
 
 1. `python -m pip install -r requirements.txt`
 2. `set APP_DB_URL=postgresql+psycopg://<账号>:<口令>@<主机>:<端口>/<库名>`（PostgreSQL 16）
-3. `python -m pytest -q` → 20 passed, 1 skipped（PostgreSQL 16.16 上实跑，约 11 分钟）
+3. `python -m pytest -q` → 20 passed, 1 skipped（本机 PostgreSQL 16.2 上实跑，约 73 秒；原始输出见 `docs/checks/pytest-pg16.log`）
 
 ### 关于那条被 skip 的观测型用例
 
-`test_postgres_update_waits_behind_held_row_lock` 会在后台事务持住活动行锁的两秒里，用一条独立直连采样 `pg_stat_activity`，期望看到报名语句在数据库里等锁。单跑稳定通过，但放进全量套件后会受到同一进程内连接池复用与公网隧道抖动的干扰而采样不到，因此标记为 skip 并写明原因。
+`test_postgres_update_waits_behind_held_row_lock` 会在后台事务持住活动行锁的两秒里，用一条独立直连采样 `pg_stat_activity`，期望看到报名语句在数据库里等锁。单跑稳定通过，但放进全量套件后会受到同一进程内连接池复用的干扰而采样不到（本地库下亦有此现象），因此标记为 skip 并写明原因。
 
-这是一条**观测型**用例：它只证明「排队发生在 PostgreSQL 内部」这一现象，订单的三项验收口径（报名成功恰好 50、候补序号连续不重复、P95 与错误率）的证据来自 `reports/loadtest.txt` 与 `reports/consistency.txt` 的实跑结果，不依赖它。其余 20 条用例在 PostgreSQL 16.16 上全部通过。
-4. `python scripts/run_all.py --launch --window 90 --baseline-members 150 --baseline-window 30` → 退出码 0，刷新 `reports/loadtest.txt`、`reports/consistency.txt`、`docs/checks/ac-states.log`
+这是一条**观测型**用例：它只证明「排队发生在 PostgreSQL 内部」这一现象，订单的三项验收口径（报名成功恰好 50、候补序号连续不重复、P95 与错误率）的证据来自 `reports/loadtest.txt` 与 `reports/consistency.txt` 的实跑结果，不依赖它。其余 20 条用例在 PostgreSQL 16.2 上全部通过。
+4. `python scripts/run_all.py --launch --window 10 --baseline-members 150 --baseline-window 30` → 退出码 0，刷新 `reports/loadtest.txt`、`reports/consistency.txt`、`docs/checks/ac-states.log`
 5. 重复第 4 步任意次，判定项恒为：报名成功 50、候补 150、序号 1..150 连续、错误率 0.00%
